@@ -5,7 +5,7 @@
 ## How It Works
 
 - **Anti-Spoiler Countdown Mode (Default):** Displays a floating HUD with a live countdown to the *Avengers: Doomsday* release (`2026-12-17 00:00:00`). Once the release date arrives, any tab navigating to blocked social media sites is automatically closed with a Doctor Doom blast animation targeting the tab.
-- **Focus / Traditional Mode (Always-On Blocker):** From the system tray icon, you can enable **Traditional Mode** (*Modo tradicional (Sin contador)*) at any time. This hides the countdown HUD and immediately blocks social media tabs even before the release date, turning the app into a lightweight social media blocker to help you stay focused while working.
+- **Focus / Traditional Mode (Always-On Blocker):** From the system tray icon, you can enable **Traditional Mode (No Countdown)** at any time. This hides the countdown HUD and immediately blocks social media tabs even before the release date, turning the app into a lightweight social media blocker to help you stay focused while working.
 
 ### Blocked Domains
 
@@ -31,5 +31,5 @@ By default, the extension monitors and blocks:
    - Enable **Developer mode**.
    - Click **Load unpacked** and select the `extension/` folder.
 3. **Controls:**
-   - **Tray Icon:** Right-click the green tray icon to toggle **Modo tradicional (Sin contador)** or exit the app.
+   - **Tray Icon:** Right-click the green tray icon to toggle **Traditional Mode (No Countdown)** or quit the app.
    - **Keyboard Shortcut:** Press `Ctrl+Shift+Q` to quit the overlay at any time.

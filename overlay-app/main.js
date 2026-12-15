@@ -200,11 +200,11 @@ app.whenReady().then(() => {
   function updateTrayMenu() {
     const contextMenu = Menu.buildFromTemplate([
       {
-        label: traditionalMode ? "Estado: Solo Doom (Bloqueo activo)" : "Estado: Cuenta atrás Doomsday",
+        label: traditionalMode ? "Status: Doom Only (Blocker Active)" : "Status: Doomsday Countdown",
         enabled: false
       },
       {
-        label: "Modo tradicional (Sin contador)",
+        label: "Traditional Mode (No Countdown)",
         type: "checkbox",
         checked: traditionalMode,
         click: (menuItem) => {
@@ -214,7 +214,7 @@ app.whenReady().then(() => {
         }
       },
       { type: "separator" },
-      { label: "Salir (Ctrl+Shift+Q)", click: () => app.quit() }
+      { label: "Quit (Ctrl+Shift+Q)", click: () => app.quit() }
     ]);
     tray.setContextMenu(contextMenu);
   }
