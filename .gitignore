@@ -10,7 +10,7 @@ out/
 # Executables and release archives
 *.exe
 *.zip
-releases/*
+releases/
 !releases/.gitkeep
 
 # Logs
