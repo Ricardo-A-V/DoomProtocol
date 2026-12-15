@@ -1,0 +1,25 @@
+{
+  "name": "doomsday-overlay",
+  "version": "1.0.0",
+  "description": "Avengers Doomsday Anti-Spoiler Overlay",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win portable && node -e \"require('fs').copyFileSync('dist/DoomsdayOverlay.exe', '../DoomsdayOverlay.exe')\""
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.local.doomsday-overlay",
+    "productName": "DoomsdayOverlay",
+    "win": {
+      "target": "portable",
+      "icon": "icon.ico"
+    },
+    "portable": {
+      "artifactName": "${productName}.${ext}"
+    }
+  }
+}

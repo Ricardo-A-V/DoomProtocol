@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: transparent;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    }
+    /* Keep the full-screen canvas hidden while idle to avoid DWM transparent layer compositing overhead */
+    #fxCanvas {
+      display: none;
+      width: 100vw;
+      height: 100vh;
+    }
+    #doomsday-hud {
+      position: fixed;
+      bottom: 24px;
+      left: 28px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      background: linear-gradient(135deg, rgba(10, 22, 14, 0.92), rgba(18, 38, 24, 0.92));
+      border: 2px solid #2ecc71;
+      box-shadow: 0 0 18px rgba(46, 204, 113, 0.45), inset 0 0 10px rgba(0, 0, 0, 0.8);
+      border-radius: 10px;
+      padding: 10px 16px;
+      color: #e8f8f0;
+    }
+    /* Fixed width prevents horizontal jitter as digits change */
+    .hud-text {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      width: 215px;
+    }
+    .hud-title {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 2px;
+      color: #58d68d;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .hud-timer {
+      font-family: 'Consolas', 'Cascadia Mono', 'Courier New', monospace;
+      font-size: 22px;
+      font-weight: 900;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.5px;
+      color: #ffffff;
+      text-shadow: 0 0 8px rgba(46, 204, 113, 0.8);
+      white-space: nowrap;
+    }
+    #hud-arrived {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      width: 215px;
+      font-size: 18px;
+      font-weight: 900;
+      letter-spacing: 1.8px;
+      color: #00ff66;
+      text-shadow: 0 0 12px rgba(0, 255, 102, 0.85);
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    /* Zero-state layout: remove standby label and timer, fill box with arrival banner */
+    #doomsday-hud.doomsday-arrived .hud-text {
+      display: none;
+    }
+    #doomsday-hud.doomsday-arrived #hud-arrived {
+      display: flex;
+    }
+    /* Traditional mode override: strip container and all text regardless of countdown state */
+    #doomsday-hud.traditional-mode {
+      background: transparent;
+      border-color: transparent;
+      box-shadow: none;
+      padding: 0;
+    }
+    #doomsday-hud.traditional-mode .hud-text,
+    #doomsday-hud.traditional-mode #hud-arrived {
+      display: none !important;
+    }
+    .doom-avatar {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      overflow: hidden;
+      background: #0b2615;
+      border: 2px solid #58d68d;
+      box-shadow: 0 0 14px rgba(88, 214, 141, 0.85), inset 0 0 6px rgba(46, 204, 113, 0.6);
+      flex-shrink: 0;
+    }
+    .doom-avatar img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="fxCanvas"></canvas>
+
+  <div id="doomsday-hud">
+    <div class="hud-text">
+      <span class="hud-title">DOOMSDAY IS COMING...</span>
+      <span class="hud-timer" id="countdown">00d 00h 00m 00s</span>
+    </div>
+    <div id="hud-arrived">DOOMSDAY IS HERE</div>
+    <div class="doom-avatar" id="gauntlet-origin">
+      <img src="doom.png" alt="Doom" />
+    </div>
+  </div>
+
+  <script>
+    const { ipcRenderer } = require("electron");
+    const canvas = document.getElementById("fxCanvas");
+    const ctx = canvas.getContext("2d", { desynchronized: true });
+    const hudEl = document.getElementById("doomsday-hud");
+
+    function resizeCanvas() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    window.addEventListener("resize", resizeCanvas);
+    resizeCanvas();
+
+    const releaseDate = new Date("2026-12-17T00:00:00").getTime();
+
+    function updateCountdown() {
+      const diff = Math.max(0, releaseDate - Date.now());
+
+      if (diff === 0) {
+        hudEl.classList.add("doomsday-arrived");
+        return;
+      }
+
+      const d = Math.floor(diff / (1000 * 60 * 60 * 24));
+      const h = Math.floor((diff / (1000 * 60 * 60)) % 24);
+      const m = Math.floor((diff / 1000 / 60) % 60);
+      const s = Math.floor((diff / 1000) % 60);
+
+      document.getElementById("countdown").textContent =
+        `${String(d).padStart(2, "0")}d ${String(h).padStart(2, "0")}h ${String(m).padStart(2, "0")}m ${String(s).padStart(2, "0")}s`;
+    }
+    setInterval(updateCountdown, 1000);
+    updateCountdown();
+
+    let activeBlasts = [];
+    let isLoopRunning = false;
+
+    function spawnBlast(targetX, targetY) {
+      const originEl = document.getElementById("gauntlet-origin").getBoundingClientRect();
+      const startX = originEl.left + originEl.width / 2;
+      const startY = originEl.top + originEl.height / 2;
+
+      activeBlasts.push({
+        startX,
+        startY,
+        targetX,
+        targetY,
+        createdAt: performance.now(),
+        duration: 420
+      });
+
+      // Wake up the canvas layer and animation loop only while a blast is active
+      if (!isLoopRunning) {
+        isLoopRunning = true;
+        canvas.style.display = "block";
+        requestAnimationFrame(renderLoop);
+      }
+    }
+
+    function drawLightningBolt(x1, y1, x2, y2, segments, jitter) {
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      for (let i = 1; i < segments; i++) {
+        const t = i / segments;
+        const px = x1 + (x2 - x1) * t + (Math.random() - 0.5) * jitter;
+        const py = y1 + (y2 - y1) * t + (Math.random() - 0.5) * jitter;
+        ctx.lineTo(px, py);
+      }
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+
+    function renderLoop(now) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      activeBlasts = activeBlasts.filter((blast) => (now - blast.createdAt) < blast.duration);
+
+      for (const blast of activeBlasts) {
+        const progress = (now - blast.createdAt) / blast.duration;
+        const alpha = 1 - progress;
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.lineCap = "round";
+
+        ctx.strokeStyle = "#00ff66";
+        ctx.shadowColor = "#00ff66";
+        ctx.shadowBlur = 20;
+        ctx.lineWidth = 10 * alpha;
+        drawLightningBolt(blast.startX, blast.startY, blast.targetX, blast.targetY, 14, 24);
+
+        ctx.strokeStyle = "#eafff2";
+        ctx.shadowBlur = 0;
+        ctx.lineWidth = 3 * alpha;
+        drawLightningBolt(blast.startX, blast.startY, blast.targetX, blast.targetY, 14, 10);
+
+        ctx.beginPath();
+        ctx.arc(blast.targetX, blast.targetY, 12 + progress * 45, 0, Math.PI * 2);
+        ctx.strokeStyle = "#2ecc71";
+        ctx.lineWidth = 4 * alpha;
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      if (activeBlasts.length > 0) {
+        requestAnimationFrame(renderLoop);
+      } else {
+        // Shut down rendering and hide the canvas once all blasts finish to drop GPU usage to zero
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        canvas.style.display = "none";
+        isLoopRunning = false;
+      }
+    }
+
+    ipcRenderer.on("trigger-doom-blast", (_, { targetX, targetY }) => {
+      spawnBlast(targetX, targetY);
+    });
+
+    ipcRenderer.on("set-traditional-mode", (_, enabled) => {
+      hudEl.classList.toggle("traditional-mode", enabled);
+    });
+
+    setTimeout(() => spawnBlast(320, 18), 1000);
+
+    ipcRenderer.on("update-hud-position", (_, { hudLeft, hudBottom }) => {
+      hudEl.style.left = `${hudLeft}px`;
+      hudEl.style.bottom = `${hudBottom}px`;
+    });
+
+    // Fire initial alignment blast toward the top of the leftmost monitor after layout settles
+    setTimeout(() => {
+      const originEl = document.getElementById("gauntlet-origin").getBoundingClientRect();
+      spawnBlast(Math.round(originEl.left + 180), Math.max(18, Math.round(originEl.top - 900)));
+    }, 1000);
+  </script>
+</body>
+</html>
