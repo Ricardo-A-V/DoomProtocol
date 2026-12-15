@@ -1,4 +1,4 @@
-const BLOCKED_DOMAINS = ["youtube.com", "instagram.com", "x.com", "twitter.com", "tiktok.com"];
+const BLOCKED_DOMAINS = ["youtube.com", "instagram.com", "x.com", "twitter.com", "tiktok.com", "reddit.com", "facebook.com", "twitch.tv", "pinterest.com"];
 const RELEASE_TIMESTAMP = new Date("2026-12-17T00:00:00").getTime();
 
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
