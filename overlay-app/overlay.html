@@ -8,85 +8,17 @@
       margin: 0;
       overflow: hidden;
       background: transparent;
-      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
     }
-    /* Keep the full-screen canvas hidden while idle to avoid DWM transparent layer compositing overhead */
+    /* Keep the full-screen canvas hidden while idle to avoid DWM compositing overhead */
     #fxCanvas {
       display: none;
       width: 100vw;
       height: 100vh;
     }
-    #doomsday-hud {
+    .doom-avatar {
       position: fixed;
       bottom: 24px;
       left: 28px;
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      background: linear-gradient(135deg, rgba(10, 22, 14, 0.92), rgba(18, 38, 24, 0.92));
-      border: 2px solid #2ecc71;
-      box-shadow: 0 0 18px rgba(46, 204, 113, 0.45), inset 0 0 10px rgba(0, 0, 0, 0.8);
-      border-radius: 10px;
-      padding: 10px 16px;
-      color: #e8f8f0;
-    }
-    /* Fixed width prevents horizontal jitter as digits change */
-    .hud-text {
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      width: 215px;
-    }
-    .hud-title {
-      font-size: 11px;
-      font-weight: 800;
-      letter-spacing: 2px;
-      color: #58d68d;
-      text-transform: uppercase;
-      white-space: nowrap;
-    }
-    .hud-timer {
-      font-family: 'Consolas', 'Cascadia Mono', 'Courier New', monospace;
-      font-size: 22px;
-      font-weight: 900;
-      font-variant-numeric: tabular-nums;
-      letter-spacing: 0.5px;
-      color: #ffffff;
-      text-shadow: 0 0 8px rgba(46, 204, 113, 0.8);
-      white-space: nowrap;
-    }
-    #hud-arrived {
-      display: none;
-      align-items: center;
-      justify-content: center;
-      width: 215px;
-      font-size: 18px;
-      font-weight: 900;
-      letter-spacing: 1.8px;
-      color: #00ff66;
-      text-shadow: 0 0 12px rgba(0, 255, 102, 0.85);
-      text-transform: uppercase;
-      white-space: nowrap;
-    }
-    /* Zero-state layout: remove standby label and timer, fill box with arrival banner */
-    #doomsday-hud.doomsday-arrived .hud-text {
-      display: none;
-    }
-    #doomsday-hud.doomsday-arrived #hud-arrived {
-      display: flex;
-    }
-    /* Traditional mode override: strip container and all text regardless of countdown state */
-    #doomsday-hud.traditional-mode {
-      background: transparent;
-      border-color: transparent;
-      box-shadow: none;
-      padding: 0;
-    }
-    #doomsday-hud.traditional-mode .hud-text,
-    #doomsday-hud.traditional-mode #hud-arrived {
-      display: none !important;
-    }
-    .doom-avatar {
       width: 56px;
       height: 56px;
       border-radius: 50%;
@@ -94,7 +26,6 @@
       background: #0b2615;
       border: 2px solid #58d68d;
       box-shadow: 0 0 14px rgba(88, 214, 141, 0.85), inset 0 0 6px rgba(46, 204, 113, 0.6);
-      flex-shrink: 0;
     }
     .doom-avatar img {
       width: 100%;
@@ -107,22 +38,15 @@
 <body>
   <canvas id="fxCanvas"></canvas>
 
-  <div id="doomsday-hud">
-    <div class="hud-text">
-      <span class="hud-title">DOOMSDAY IS COMING...</span>
-      <span class="hud-timer" id="countdown">00d 00h 00m 00s</span>
-    </div>
-    <div id="hud-arrived">DOOMSDAY IS HERE</div>
-    <div class="doom-avatar" id="gauntlet-origin">
-      <img src="doom.png" alt="Doom" />
-    </div>
+  <div class="doom-avatar" id="gauntlet-origin">
+    <img src="doom.png" alt="Doom" />
   </div>
 
   <script>
     const { ipcRenderer } = require("electron");
     const canvas = document.getElementById("fxCanvas");
     const ctx = canvas.getContext("2d", { desynchronized: true });
-    const hudEl = document.getElementById("doomsday-hud");
+    const originEl = document.getElementById("gauntlet-origin");
 
     function resizeCanvas() {
       canvas.width = window.innerWidth;
@@ -131,34 +55,13 @@
     window.addEventListener("resize", resizeCanvas);
     resizeCanvas();
 
-    const releaseDate = new Date("2026-12-17T00:00:00").getTime();
-
-    function updateCountdown() {
-      const diff = Math.max(0, releaseDate - Date.now());
-
-      if (diff === 0) {
-        hudEl.classList.add("doomsday-arrived");
-        return;
-      }
-
-      const d = Math.floor(diff / (1000 * 60 * 60 * 24));
-      const h = Math.floor((diff / (1000 * 60 * 60)) % 24);
-      const m = Math.floor((diff / 1000 / 60) % 60);
-      const s = Math.floor((diff / 1000) % 60);
-
-      document.getElementById("countdown").textContent =
-        `${String(d).padStart(2, "0")}d ${String(h).padStart(2, "0")}h ${String(m).padStart(2, "0")}m ${String(s).padStart(2, "0")}s`;
-    }
-    setInterval(updateCountdown, 1000);
-    updateCountdown();
-
     let activeBlasts = [];
     let isLoopRunning = false;
 
     function spawnBlast(targetX, targetY) {
-      const originEl = document.getElementById("gauntlet-origin").getBoundingClientRect();
-      const startX = originEl.left + originEl.width / 2;
-      const startY = originEl.top + originEl.height / 2;
+      const rect = originEl.getBoundingClientRect();
+      const startX = rect.left + rect.width / 2;
+      const startY = rect.top + rect.height / 2;
 
       activeBlasts.push({
         startX,
@@ -169,7 +72,6 @@
         duration: 420
       });
 
-      // Wake up the canvas layer and animation loop only while a blast is active
       if (!isLoopRunning) {
         isLoopRunning = true;
         canvas.style.display = "block";
@@ -225,7 +127,7 @@
       if (activeBlasts.length > 0) {
         requestAnimationFrame(renderLoop);
       } else {
-        // Shut down rendering and hide the canvas once all blasts finish to drop GPU usage to zero
+        // Hide the canvas once blasts end so GPU usage drops back near zero
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         canvas.style.display = "none";
         isLoopRunning = false;
@@ -236,21 +138,15 @@
       spawnBlast(targetX, targetY);
     });
 
-    ipcRenderer.on("set-traditional-mode", (_, enabled) => {
-      hudEl.classList.toggle("traditional-mode", enabled);
-    });
-
-    setTimeout(() => spawnBlast(320, 18), 1000);
-
     ipcRenderer.on("update-hud-position", (_, { hudLeft, hudBottom }) => {
-      hudEl.style.left = `${hudLeft}px`;
-      hudEl.style.bottom = `${hudBottom}px`;
+      originEl.style.left = `${hudLeft}px`;
+      originEl.style.bottom = `${hudBottom}px`;
     });
 
-    // Fire initial alignment blast toward the top of the leftmost monitor after layout settles
+    // Startup shot confirms the overlay canvas is active across the current monitor layout
     setTimeout(() => {
-      const originEl = document.getElementById("gauntlet-origin").getBoundingClientRect();
-      spawnBlast(Math.round(originEl.left + 180), Math.max(18, Math.round(originEl.top - 900)));
+      const rect = originEl.getBoundingClientRect();
+      spawnBlast(Math.round(rect.left + 180), Math.max(18, Math.round(rect.top - 900)));
     }, 1000);
   </script>
 </body>

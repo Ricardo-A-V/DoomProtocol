@@ -2,7 +2,9 @@ const { app, BrowserWindow, screen, Tray, Menu, nativeImage, globalShortcut } = 
 const http = require("http");
 const zlib = require("zlib");
 
-if (!app.requestSingleInstanceLock()) {
+// Prevent a second instance from colliding on port 8765
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
   app.quit();
 }
 
@@ -11,10 +13,11 @@ const GX_CORNER_WIDTH = 40;
 const PINNED_TAB_WIDTH = 40;
 const MAX_TAB_WIDTH = 200;
 
-let traditionalMode = false;
 let tray = null;
+let overlayServer = null;
 let virtualBounds = { minX: 0, minY: 0, maxX: 1920, maxY: 1080 };
 
+// Build the tray icon in memory so packaging never breaks on missing external image paths
 function createTrayIcon() {
   const width = 16;
   const height = 16;
@@ -76,7 +79,6 @@ function createTrayIcon() {
   return nativeImage.createFromBuffer(pngBuffer);
 }
 
-// Compute the bounding box across all connected displays and anchor the HUD to the leftmost screen
 function syncMultiMonitorLayout(overlayWindow) {
   const displays = screen.getAllDisplays();
   const minX = Math.min(...displays.map((d) => d.bounds.x));
@@ -86,7 +88,7 @@ function syncMultiMonitorLayout(overlayWindow) {
 
   virtualBounds = { minX, minY, maxX, maxY };
 
-  // Explicitly call setBounds after window creation so Windows does not clamp negative monitor coordinates
+  // Apply bounds after creation so Windows does not clamp negative multi-monitor coordinates
   overlayWindow.setBounds({
     x: minX,
     y: minY,
@@ -94,7 +96,7 @@ function syncMultiMonitorLayout(overlayWindow) {
     height: maxY - minY
   });
 
-  // Pick the leftmost display (lowest X, then lowest bottom edge) so the HUD never falls into dead space
+  // Anchor Doom to the leftmost display so it never ends up in empty virtual-desktop space
   const leftmostDisplay = [...displays].sort((a, b) => {
     if (a.bounds.x !== b.bounds.x) return a.bounds.x - b.bounds.x;
     return (b.bounds.y + b.bounds.height) - (a.bounds.y + a.bounds.height);
@@ -103,7 +105,9 @@ function syncMultiMonitorLayout(overlayWindow) {
   const hudLeft = (leftmostDisplay.workArea.x - minX) + 28;
   const hudBottom = (maxY - (leftmostDisplay.workArea.y + leftmostDisplay.workArea.height)) + 24;
 
-  overlayWindow.webContents.send("update-hud-position", { hudLeft, hudBottom });
+  if (!overlayWindow.isDestroyed()) {
+    overlayWindow.webContents.send("update-hud-position", { hudLeft, hudBottom });
+  }
 }
 
 function startOverlayServer(overlayWindow) {
@@ -117,20 +121,13 @@ function startOverlayServer(overlayWindow) {
             visualIndex,
             pinnedCount,
             normalTabsCount,
-            isBeforeRelease,
             winLeft,
             winTop,
             winWidth,
             winState
           } = JSON.parse(body);
 
-          if (isBeforeRelease && !traditionalMode) {
-            res.writeHead(200, { "Content-Type": "application/json" });
-            res.end(JSON.stringify({ blocked: false }));
-            return;
-          }
-
-          // Windows pads maximized windows with an invisible 8px outer resize frame
+          // Compensate for the invisible 8px outer resize frame Windows adds to maximized windows
           const borderOffset = winState === "maximized" ? 8 : 0;
           const actualWinLeft = winLeft + borderOffset;
           const actualWinTop = winTop + borderOffset;
@@ -143,14 +140,17 @@ function startOverlayServer(overlayWindow) {
           const globalTargetX = actualWinLeft + leftOffset + (visualIndex * currentTabWidth) + (currentTabWidth / 2);
           const globalTargetY = actualWinTop + 18;
 
-          // Translate global virtual-desktop coordinates into local overlay canvas coordinates
+          // Translate virtual-desktop coordinates into local overlay canvas space
           const targetX = Math.round(globalTargetX - virtualBounds.minX);
           const targetY = Math.round(globalTargetY - virtualBounds.minY);
 
-          overlayWindow.webContents.send("trigger-doom-blast", { targetX, targetY });
+          if (!overlayWindow.isDestroyed() && !overlayWindow.webContents.isLoading()) {
+            overlayWindow.webContents.send("trigger-doom-blast", { targetX, targetY });
+          }
+
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ blocked: true }));
-        } catch (err) {
+        } catch (_) {
           res.writeHead(400);
           res.end("Invalid payload");
         }
@@ -162,9 +162,12 @@ function startOverlayServer(overlayWindow) {
   });
 
   server.listen(8765, "127.0.0.1");
+  return server;
 }
 
 app.whenReady().then(() => {
+  if (!gotSingleInstanceLock) return;
+
   const overlayWindow = new BrowserWindow({
     width: 1920,
     height: 1080,
@@ -189,42 +192,26 @@ app.whenReady().then(() => {
     syncMultiMonitorLayout(overlayWindow);
   });
 
-  // Automatically readjust overlay bounds if a monitor is plugged, unplugged, or rearranged
   screen.on("display-added", () => syncMultiMonitorLayout(overlayWindow));
   screen.on("display-removed", () => syncMultiMonitorLayout(overlayWindow));
   screen.on("display-metrics-changed", () => syncMultiMonitorLayout(overlayWindow));
 
   tray = new Tray(createTrayIcon());
-  tray.setToolTip("Doomsday Spoiler Shield");
+  tray.setToolTip("Doom Focus Shield");
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: "Estado: Activo", enabled: false },
+    { type: "separator" },
+    { label: "Salir (Ctrl+Shift+Q)", click: () => app.quit() }
+  ]));
 
-  function updateTrayMenu() {
-    const contextMenu = Menu.buildFromTemplate([
-      {
-        label: traditionalMode ? "Status: Doom Only (Blocker Active)" : "Status: Doomsday Countdown",
-        enabled: false
-      },
-      {
-        label: "Traditional Mode (No Countdown)",
-        type: "checkbox",
-        checked: traditionalMode,
-        click: (menuItem) => {
-          traditionalMode = menuItem.checked;
-          overlayWindow.webContents.send("set-traditional-mode", traditionalMode);
-          updateTrayMenu();
-        }
-      },
-      { type: "separator" },
-      { label: "Quit (Ctrl+Shift+Q)", click: () => app.quit() }
-    ]);
-    tray.setContextMenu(contextMenu);
-  }
-
-  updateTrayMenu();
   globalShortcut.register("CommandOrControl+Shift+Q", () => app.quit());
 
-  startOverlayServer(overlayWindow);
+  overlayServer = startOverlayServer(overlayWindow);
 });
 
 app.on("will-quit", () => {
   globalShortcut.unregisterAll();
+  if (overlayServer) {
+    overlayServer.close();
+  }
 });
